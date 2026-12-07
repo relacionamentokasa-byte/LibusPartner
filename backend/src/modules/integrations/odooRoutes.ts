@@ -9,6 +9,9 @@ odooRouter.use(authMiddleware);
 // Status da conexão com o Odoo
 odooRouter.get('/status', async (req: Request, res: Response) => {
   try {
+    if (req.user!.workspaceKey !== 'BRASIL') {
+      return res.status(403).json({ error: 'A integração Odoo está disponível somente no workspace Brasil.' });
+    }
     const isConfigured = odooClient.isConfigured();
     if (!isConfigured) {
       return res.json({
@@ -36,6 +39,9 @@ odooRouter.get('/status', async (req: Request, res: Response) => {
 // Sincronizar catálogo de produtos Libus a partir do Odoo
 odooRouter.post('/sync-products', roleMiddleware(['ADMIN', 'GESTOR']), async (req: Request, res: Response) => {
   try {
+    if (req.user!.workspaceKey !== 'BRASIL') {
+      return res.status(403).json({ error: 'A integração Odoo está disponível somente no workspace Brasil.' });
+    }
     if (!odooClient.isConfigured()) {
       return res.status(400).json({ error: 'Odoo não configurado nas variáveis de ambiente' });
     }
@@ -89,8 +95,12 @@ odooRouter.post('/evaluations/:id/export', roleMiddleware(['ADMIN', 'GESTOR']), 
     const { id } = req.params;
     const { createOrder = false } = req.body;
 
-    const evaluation = await prisma.evaluation.findUnique({
-      where: { id },
+    if (req.user!.workspaceKey !== 'BRASIL') {
+      return res.status(403).json({ error: 'A exportação para Odoo está disponível somente no workspace Brasil.' });
+    }
+
+    const evaluation = await prisma.evaluation.findFirst({
+      where: { id, workspaceId: req.user!.workspaceId },
       include: {
         company: true,
         leadTechnician: true,

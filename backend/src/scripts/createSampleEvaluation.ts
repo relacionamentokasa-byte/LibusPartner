@@ -5,8 +5,12 @@ const prisma = new PrismaClient();
 async function run() {
   console.log('--- Criando avaliação de teste completa para Laudo Técnico ---');
 
-  const user = await prisma.user.findFirst({ where: { email: 'tecnico@libus.com.br' } });
-  const company = await prisma.company.findFirst({ where: { tradeName: 'Indústria Metalúrgica Paulista' } });
+  const user = await prisma.user.findFirst({
+    where: { email: 'tecnico@libus.com.br', workspace: { key: 'BRASIL' } }
+  });
+  const company = await prisma.company.findFirst({
+    where: { tradeName: 'Indústria Metalúrgica Paulista', workspace: { key: 'BRASIL' } }
+  });
 
   if (!user || !company) {
     console.log('Usuário ou empresa não encontrados.');
@@ -29,6 +33,7 @@ async function run() {
 
   const evaluation = await prisma.evaluation.create({
     data: {
+      workspaceId: user.workspaceId,
       companyId: company.id,
       leadTechnicianId: user.id,
       status: 'TECHNICAL_DONE',

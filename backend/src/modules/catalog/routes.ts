@@ -126,7 +126,10 @@ catalogRouter.get('/equivalences', async (req: Request, res: Response) => {
 });
 
 // Criar produto concorrente customizado ou existente na hora
-catalogRouter.post('/competitor-products', async (req: Request, res: Response) => {
+catalogRouter.post('/competitor-products', roleMiddleware(['ADMIN']), async (req: Request, res: Response) => {
+  if (req.user!.workspaceKey !== 'BRASIL') {
+    return res.status(403).json({ error: 'A escrita do catálogo compartilhado está disponível somente no workspace Brasil.' });
+  }
   const { name, manufacturerName, categoryId } = req.body;
   if (!name || !manufacturerName || !categoryId) {
     return res.status(400).json({ error: 'Nome, fabricante e categoria são obrigatórios' });
@@ -184,7 +187,10 @@ catalogRouter.get('/categories/:id/attributes', async (req: Request, res: Respon
 });
 
 // Atualização de Imagem / Foto de Produto Libus (Upload pelo Gestor / Admin)
-catalogRouter.patch('/libus-products/:id/image', roleMiddleware(['ADMIN', 'GESTOR']), async (req: Request, res: Response) => {
+catalogRouter.patch('/libus-products/:id/image', roleMiddleware(['ADMIN']), async (req: Request, res: Response) => {
+  if (req.user!.workspaceKey !== 'BRASIL') {
+    return res.status(403).json({ error: 'A escrita do catálogo compartilhado está disponível somente no workspace Brasil.' });
+  }
   const { id } = req.params;
   const { imageUrl, imageBase64 } = req.body;
 
@@ -240,7 +246,10 @@ catalogRouter.patch('/libus-products/:id/image', roleMiddleware(['ADMIN', 'GESTO
 });
 
 // Atualização de Imagem / Foto de Produto Concorrente (Upload pelo Gestor / Admin)
-catalogRouter.patch('/competitor-products/:id/image', roleMiddleware(['ADMIN', 'GESTOR']), async (req: Request, res: Response) => {
+catalogRouter.patch('/competitor-products/:id/image', roleMiddleware(['ADMIN']), async (req: Request, res: Response) => {
+  if (req.user!.workspaceKey !== 'BRASIL') {
+    return res.status(403).json({ error: 'A escrita do catálogo compartilhado está disponível somente no workspace Brasil.' });
+  }
   const { id } = req.params;
   const { imageUrl, imageBase64 } = req.body;
 

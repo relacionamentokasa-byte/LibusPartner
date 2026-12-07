@@ -7,6 +7,9 @@ export interface AuthenticatedUser {
   name: string;
   email: string;
   role: 'ADMIN' | 'GESTOR' | 'TECNICO';
+  workspaceId: string;
+  workspaceKey: string;
+  workspaceName: string;
   mustChangePassword?: boolean;
 }
 
@@ -44,9 +47,14 @@ export async function authMiddleware(req: Request, res: Response, next: NextFunc
 
   const token = parts[1];
   try {
-    const decoded = jwt.verify(token, getJwtSecret(), jwtOptions) as AuthenticatedUser;
+    const decoded = jwt.verify(token, getJwtSecret(), jwtOptions) as Partial<AuthenticatedUser> & { id?: string };
 
-    // Validação em tempo real no banco: bloqueia imediatamente técnicos desativados
+    // O banco é a fonte de verdade: revalida usuário e workspace em cada request.
+    // Tokens legados sem workspace ainda podem ser atualizados sem conceder escopo adicional.
+    if (!decoded.id) {
+      return res.status(401).json({ error: 'Token inválido ou expirado', code: 'INVALID_TOKEN' });
+    }
+
     const user = await prisma.user.findUnique({
       where: { id: decoded.id },
       select: {
@@ -55,11 +63,15 @@ export async function authMiddleware(req: Request, res: Response, next: NextFunc
         email: true,
         role: true,
         active: true,
-        mustChangePassword: true
+        mustChangePassword: true,
+        workspaceId: true,
+        workspace: {
+          select: { key: true, name: true, active: true, expiresAt: true }
+        }
       }
     });
 
-    if (!user || !user.active) {
+    if (!user || !user.active || !user.workspace.active || (user.workspace.expiresAt && user.workspace.expiresAt <= new Date())) {
       return res.status(401).json({
         error: 'Acesso revogado: usuário inexistente ou desativado pela administração.',
         code: 'USER_INACTIVE'
@@ -71,6 +83,9 @@ export async function authMiddleware(req: Request, res: Response, next: NextFunc
       name: user.name,
       email: user.email,
       role: user.role as 'ADMIN' | 'GESTOR' | 'TECNICO',
+      workspaceId: user.workspaceId,
+      workspaceKey: user.workspace.key,
+      workspaceName: user.workspace.name,
       mustChangePassword: Boolean(user.mustChangePassword)
     };
 
@@ -87,6 +102,13 @@ export async function authMiddleware(req: Request, res: Response, next: NextFunc
       code: 'INVALID_TOKEN'
     });
   }
+}
+
+export function workspaceWhere(req: Request) {
+  if (!req.user?.workspaceId) {
+    throw new Error('Contexto de workspace ausente');
+  }
+  return { workspaceId: req.user.workspaceId };
 }
 
 export function roleMiddleware(allowedRoles: Array<'ADMIN' | 'GESTOR' | 'TECNICO'>) {

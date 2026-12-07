@@ -8,7 +8,25 @@ const prisma = new PrismaClient();
 async function main() {
   console.log('--- Iniciando Seed Limpo e Consolidado do Libus Partner ---');
 
-  // Limpar tabelas de dados de catálogo e avaliações para carga limpa e padronizada
+  const brasil = await prisma.workspace.upsert({
+    where: { key: 'BRASIL' },
+    update: { name: 'Brasil', active: true },
+    create: { key: 'BRASIL', name: 'Brasil', active: true }
+  });
+  const latamUsers = await prisma.user.count({ where: { workspace: { key: 'LATAM_DEMO' } } });
+  const latamCompanies = await prisma.company.count({ where: { workspace: { key: 'LATAM_DEMO' } } });
+  const latamEvaluations = await prisma.evaluation.count({ where: { workspace: { key: 'LATAM_DEMO' } } });
+  const latamAuditLogs = await prisma.auditLog.count({ where: { workspace: { key: 'LATAM_DEMO' } } });
+  if (latamUsers > 0 || latamCompanies > 0 || latamEvaluations > 0 || latamAuditLogs > 0) {
+    throw new Error('Seed legado bloqueado: o workspace LATAM_DEMO já possui dados. Use uma carga idempotente específica para Brasil.');
+  }
+
+  const brasilSeedPassword = process.env.BRASIL_SEED_PASSWORD;
+  if (!brasilSeedPassword) {
+    throw new Error('Defina BRASIL_SEED_PASSWORD para executar o seed de usuários sem senha hardcoded.');
+  }
+
+  // Limpar tabelas de dados de catálogo e avaliações para carga limpa e padronizada do Brasil.
   await prisma.evaluationCriterionResponse.deleteMany();
   await prisma.evaluationEconomicResult.deleteMany();
   await prisma.evaluationComparison.deleteMany();
@@ -24,12 +42,13 @@ async function main() {
   await prisma.productFamily.deleteMany();
 
   // 1. Criar Usuários Padrão (Admin, Gestor, Técnico)
-  const passwordHash = await bcrypt.hash('libus123', 8);
+  const passwordHash = await bcrypt.hash(brasilSeedPassword, 12);
 
   const admin = await prisma.user.upsert({
     where: { email: 'admin@libus.com.br' },
-    update: {},
+    update: { workspaceId: brasil.id },
     create: {
+      workspaceId: brasil.id,
       name: 'Administrador Libus',
       email: 'admin@libus.com.br',
       passwordHash,
@@ -40,8 +59,9 @@ async function main() {
 
   const gestor = await prisma.user.upsert({
     where: { email: 'gestor@libus.com.br' },
-    update: {},
+    update: { workspaceId: brasil.id },
     create: {
+      workspaceId: brasil.id,
       name: 'Carlos Gestor Nacional',
       email: 'gestor@libus.com.br',
       passwordHash,
@@ -52,8 +72,9 @@ async function main() {
 
   const tecnico = await prisma.user.upsert({
     where: { email: 'tecnico@libus.com.br' },
-    update: {},
+    update: { workspaceId: brasil.id, superiorId: gestor.id },
     create: {
+      workspaceId: brasil.id,
       name: 'Ariel Técnico Especialista',
       email: 'tecnico@libus.com.br',
       passwordHash,
@@ -71,6 +92,7 @@ async function main() {
     update: {},
     create: {
       id: 'empresa-vale-01',
+      workspaceId: brasil.id,
       tradeName: 'Mineração Vale do Sul',
       corporateName: 'Vale do Sul Mineração S/A',
       cnpj: '12.345.678/0001-90',
@@ -88,6 +110,7 @@ async function main() {
     update: {},
     create: {
       id: 'empresa-ind-02',
+      workspaceId: brasil.id,
       tradeName: 'Indústria Metalúrgica Paulista',
       corporateName: 'Metal Paulista Ltda',
       cnpj: '98.765.432/0001-10',
@@ -589,6 +612,7 @@ async function main() {
   if (firstEq) {
     const evalExample = await prisma.evaluation.create({
       data: {
+        workspaceId: brasil.id,
         companyId: empresa2.id,
         leadTechnicianId: tecnico.id,
         status: 'IN_PROGRESS',

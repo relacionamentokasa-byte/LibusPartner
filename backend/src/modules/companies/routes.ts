@@ -21,7 +21,7 @@ const companySchema = z.object({
 
 companiesRouter.get('/', async (req: Request, res: Response) => {
   const companies = await prisma.company.findMany({
-    where: { active: true },
+    where: { active: true, workspaceId: req.user!.workspaceId },
     orderBy: { tradeName: 'asc' },
     include: {
       _count: {
@@ -33,8 +33,8 @@ companiesRouter.get('/', async (req: Request, res: Response) => {
 });
 
 companiesRouter.get('/:id', async (req: Request, res: Response) => {
-  const company = await prisma.company.findUnique({
-    where: { id: req.params.id },
+  const company = await prisma.company.findFirst({
+    where: { id: req.params.id, workspaceId: req.user!.workspaceId },
     include: {
       evaluations: {
         orderBy: { createdAt: 'desc' },
@@ -60,6 +60,7 @@ companiesRouter.post('/', async (req: Request, res: Response) => {
     const data = companySchema.parse(req.body);
     const company = await prisma.company.create({
       data: {
+        workspaceId: user.workspaceId,
         tradeName: data.tradeName,
         corporateName: data.corporateName,
         cnpj: data.cnpj,
@@ -102,7 +103,7 @@ companiesRouter.put('/:id', async (req: Request, res: Response) => {
     const { id } = req.params;
     const data = companySchema.parse(req.body);
 
-    const existing = await prisma.company.findUnique({ where: { id } });
+    const existing = await prisma.company.findFirst({ where: { id, workspaceId: user.workspaceId } });
     if (!existing) {
       return res.status(404).json({ error: 'Empresa não encontrada' });
     }
@@ -112,7 +113,8 @@ companiesRouter.put('/:id', async (req: Request, res: Response) => {
       data: {
         ...data,
         contactEmail: data.contactEmail || null,
-        updatedById: user.id
+        updatedById: user.id,
+        workspaceId: user.workspaceId
       }
     });
 
@@ -142,8 +144,8 @@ companiesRouter.delete('/:id', roleMiddleware(['ADMIN']), async (req: Request, r
     const user = req.user!;
     const { id } = req.params;
 
-    const company = await prisma.company.findUnique({
-      where: { id },
+    const company = await prisma.company.findFirst({
+      where: { id, workspaceId: user.workspaceId },
       include: {
         _count: {
           select: { evaluations: true }

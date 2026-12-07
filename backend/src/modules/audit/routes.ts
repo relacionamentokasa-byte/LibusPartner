@@ -13,7 +13,7 @@ auditRouter.get('/', roleMiddleware(['ADMIN']), async (req: Request, res: Respon
     const take = Math.min(Math.max(parseInt(String(limit), 10) || 50, 1), 200);
     const skip = (Math.max(parseInt(String(page), 10) || 1, 1) - 1) * take;
 
-    const whereClause: any = {};
+    const whereClause: any = { workspaceId: req.user!.workspaceId };
     if (entity) whereClause.entity = String(entity);
     if (action) whereClause.action = String(action);
     if (userId) whereClause.userId = String(userId);
@@ -52,9 +52,9 @@ auditRouter.get('/', roleMiddleware(['ADMIN']), async (req: Request, res: Respon
 auditRouter.get('/stats', roleMiddleware(['ADMIN']), async (req: Request, res: Response) => {
   try {
     const [recentEmissions, recentDeletions, totalLogs] = await Promise.all([
-      prisma.auditLog.count({ where: { action: { in: ['EMISSION', 'EXPORT_PDF', 'COMPLETE'] } } }),
-      prisma.auditLog.count({ where: { action: 'DELETE' } }),
-      prisma.auditLog.count()
+      prisma.auditLog.count({ where: { workspaceId: req.user!.workspaceId, action: { in: ['EMISSION', 'EXPORT_PDF', 'COMPLETE'] } } }),
+      prisma.auditLog.count({ where: { workspaceId: req.user!.workspaceId, action: 'DELETE' } }),
+      prisma.auditLog.count({ where: { workspaceId: req.user!.workspaceId } })
     ]);
 
     return res.json({

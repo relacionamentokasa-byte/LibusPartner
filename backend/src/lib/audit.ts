@@ -2,8 +2,10 @@ import { prisma } from './prisma.js';
 import { AuthenticatedUser } from '../middlewares/auth.js';
 import { AlvesAuthenticatedUser } from '../middlewares/alvesAuth.js';
 
+type AuditActor = Pick<AuthenticatedUser, 'id' | 'name' | 'email' | 'role'> & Partial<Pick<AuthenticatedUser, 'workspaceId'>>;
+
 export interface AuditLogInput {
-  user?: AuthenticatedUser | AlvesAuthenticatedUser | null;
+  user?: AuditActor | AlvesAuthenticatedUser | null;
   alvesUser?: AlvesAuthenticatedUser | null;
   action: 'CREATE' | 'UPDATE' | 'DELETE' | 'COMPLETE' | 'COMPLETE_AND_SIGN' | 'EMISSION' | 'EXPORT_PDF' | 'STATUS_CHANGE';
   entity: 'EVALUATION' | 'COMPANY' | 'USER' | 'CATALOG' | 'ALVES_CLIENT' | 'ALVES_PROPOSAL' | 'ALVES_CONTRACT' | 'ALVES_CONFIG';
@@ -20,6 +22,7 @@ export async function createAuditLog(input: AuditLogInput) {
 
     return await prisma.auditLog.create({
       data: {
+        workspaceId: input.alvesUser ? null : (input.user && 'workspaceId' in input.user ? input.user.workspaceId || null : null),
         userId: input.alvesUser ? null : input.user?.id || null,
         alvesUserId: input.alvesUser?.id || null,
         userName: input.alvesUser?.name || input.user?.name || null,

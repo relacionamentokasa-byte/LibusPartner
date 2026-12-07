@@ -7,6 +7,22 @@ generator client {
   provider = "prisma-client-js"
 }
 
+model Workspace {
+  id          String       @id @default(uuid())
+  key         String       @unique
+  name        String
+  active      Boolean      @default(true)
+  expiresAt   DateTime?
+  users       User[]
+  companies   Company[]
+  evaluations Evaluation[]
+  auditLogs   AuditLog[]
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  @@map("workspaces")
+}
+
 model User {
   id                   String       @id @default(uuid())
   name                 String
@@ -16,6 +32,8 @@ model User {
   role                 String       @default("TECNICO") // ADMIN, GESTOR, TECNICO
   active               Boolean      @default(true)
   mustChangePassword   Boolean      @default(false)
+  workspaceId          String
+  workspace            Workspace    @relation(fields: [workspaceId], references: [id])
   superiorId           String?
   superior             User?        @relation("UserHierarchy", fields: [superiorId], references: [id])
   subordinates         User[]       @relation("UserHierarchy")
@@ -26,11 +44,12 @@ model User {
   createdAt            DateTime     @default(now())
   updatedAt            DateTime     @updatedAt
 
+  @@index([workspaceId, role, active])
   @@map("users")
 }
 
 model Company {
-  id            String  @id @default(uuid())
+  id            String    @id @default(uuid())
   tradeName     String // Nome Fantasia
   corporateName String? // Razão Social
   cnpj          String?
@@ -40,9 +59,11 @@ model Company {
   contactName   String?
   contactEmail  String?
   contactPhone  String?
-  active        Boolean @default(true)
+  active        Boolean   @default(true)
   createdById   String?
   updatedById   String?
+  workspaceId   String
+  workspace     Workspace @relation(fields: [workspaceId], references: [id])
 
   // Rastreabilidade e Integração Odoo ERP (res.partner)
   odooPartnerId Int?      @unique
@@ -52,6 +73,8 @@ model Company {
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt
 
+  @@index([workspaceId, active])
+  @@index([workspaceId, tradeName])
   @@map("companies")
 }
 
@@ -178,15 +201,17 @@ model ProductAttributeValue {
 }
 
 model Evaluation {
-  id                   String   @id @default(uuid())
+  id                   String    @id @default(uuid())
   companyId            String
-  company              Company  @relation(fields: [companyId], references: [id])
+  company              Company   @relation(fields: [companyId], references: [id])
   leadTechnicianId     String
-  leadTechnician       User     @relation("TechnicianEvaluations", fields: [leadTechnicianId], references: [id])
-  status               String   @default("DRAFT") // DRAFT, IN_PROGRESS, TECHNICAL_DONE, COMPLETED, CANCELLED
-  evaluationDate       DateTime @default(now())
+  leadTechnician       User      @relation("TechnicianEvaluations", fields: [leadTechnicianId], references: [id])
+  workspaceId          String
+  workspace            Workspace @relation(fields: [workspaceId], references: [id])
+  status               String    @default("DRAFT") // DRAFT, IN_PROGRESS, TECHNICAL_DONE, COMPLETED, CANCELLED
+  evaluationDate       DateTime  @default(now())
   observations         String?
-  technicianInstructed Boolean  @default(true) // Se os participantes receberam instrução prévia de uso/colocação
+  technicianInstructed Boolean   @default(true) // Se os participantes receberam instrução prévia de uso/colocação
   instructionNotes     String? // Detalhes sobre a orientação técnica ou desvios de colocação observados
   createdById          String?
   updatedById          String?
@@ -207,18 +232,21 @@ model Evaluation {
   odooSyncedAt   DateTime?
   odooSyncError  String?
 
-  participants         EvaluationParticipant[]
+  participants          EvaluationParticipant[]
   participantSignatures EvaluationParticipantSignature[]
-  comparisons          EvaluationComparison[]
-  createdAt             DateTime                @default(now())
-  updatedAt    DateTime                @updatedAt
-  completedAt  DateTime?
+  comparisons           EvaluationComparison[]
+  createdAt             DateTime                         @default(now())
+  updatedAt             DateTime                         @updatedAt
+  completedAt           DateTime?
 
+  @@index([workspaceId, status, createdAt])
   @@map("evaluations")
 }
 
 model AuditLog {
   id          String     @id @default(uuid())
+  workspaceId String?
+  workspace   Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
   userId      String?
   user        User?      @relation(fields: [userId], references: [id], onDelete: SetNull)
   alvesUserId String?
@@ -233,20 +261,21 @@ model AuditLog {
   ipAddress   String?
   createdAt   DateTime   @default(now())
 
+  @@index([workspaceId, createdAt])
   @@index([alvesUserId])
   @@map("audit_logs")
 }
 
 model EvaluationParticipant {
-  id                 String                        @id @default(uuid())
+  id                 String                           @id @default(uuid())
   evaluationId       String
-  evaluation         Evaluation                    @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
+  evaluation         Evaluation                       @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
   name               String
   roleOrArea         String // Ex: Operador / Produção, Técnico Segurança, Compras
   companyName        String?
   email              String?
   phone              String?
-  createdAt          DateTime                      @default(now())
+  createdAt          DateTime                         @default(now())
   criterionResponses EvaluationCriterionResponse[]
   signatures         EvaluationParticipantSignature[]
 
@@ -254,16 +283,16 @@ model EvaluationParticipant {
 }
 
 model EvaluationParticipantSignature {
-  id             String              @id @default(uuid())
+  id             String                @id @default(uuid())
   evaluationId   String
-  evaluation     Evaluation          @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
+  evaluation     Evaluation            @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
   participantId  String
   participant    EvaluationParticipant @relation(fields: [participantId], references: [id], onDelete: Cascade)
   signature      String
   signerName     String
   signerRole     String
   signerDocument String?
-  signedAt       DateTime          @default(now())
+  signedAt       DateTime              @default(now())
 
   @@unique([evaluationId, participantId])
   @@index([participantId])

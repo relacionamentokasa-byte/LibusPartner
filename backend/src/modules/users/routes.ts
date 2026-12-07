@@ -12,7 +12,10 @@ usersRouter.use(authMiddleware);
 usersRouter.get('/', roleMiddleware(['ADMIN', 'GESTOR']), async (req: Request, res: Response) => {
   try {
     const users = await prisma.user.findMany({
-      where: req.user!.role === 'GESTOR' ? { role: 'TECNICO' } : undefined,
+      where: {
+        workspaceId: req.user!.workspaceId,
+        ...(req.user!.role === 'GESTOR' ? { role: 'TECNICO' } : {})
+      },
       select: {
         id: true,
         name: true,
@@ -54,8 +57,8 @@ usersRouter.post('/', roleMiddleware(['ADMIN', 'GESTOR']), async (req: Request, 
       return res.status(403).json({ error: 'Gestores só podem criar usuários Técnicos.' });
     }
 
-    const existingUser = await prisma.user.findUnique({
-      where: { email: data.email.toLowerCase() }
+    const existingUser = await prisma.user.findFirst({
+      where: { email: data.email.toLowerCase(), workspaceId: req.user!.workspaceId }
     });
 
     if (existingUser) {
@@ -66,6 +69,7 @@ usersRouter.post('/', roleMiddleware(['ADMIN', 'GESTOR']), async (req: Request, 
 
     const user = await prisma.user.create({
       data: {
+        workspaceId: req.user!.workspaceId,
         name: data.name,
         email: data.email.toLowerCase(),
         passwordHash,
@@ -105,7 +109,7 @@ usersRouter.patch('/:id/toggle-status', roleMiddleware(['ADMIN', 'GESTOR']), asy
     }
 
     const targetUser = await prisma.user.findUnique({
-      where: { id }
+      where: { id, workspaceId: currentUser.workspaceId }
     });
 
     if (!targetUser) {
@@ -148,7 +152,7 @@ usersRouter.post('/:id/reset-password', roleMiddleware(['ADMIN', 'GESTOR']), asy
     const { newPassword } = resetPasswordSchema.parse(req.body);
 
     const targetUser = await prisma.user.findUnique({
-      where: { id }
+      where: { id, workspaceId: currentUser.workspaceId }
     });
 
     if (!targetUser) {
@@ -189,8 +193,8 @@ usersRouter.delete('/:id', roleMiddleware(['ADMIN']), async (req: Request, res: 
       return res.status(400).json({ error: 'Você não pode excluir sua própria conta de usuário.' });
     }
 
-    const targetUser = await prisma.user.findUnique({
-      where: { id },
+    const targetUser = await prisma.user.findFirst({
+      where: { id, workspaceId: currentUser.workspaceId },
       include: {
         _count: {
           select: { evaluations: true }
@@ -215,6 +219,7 @@ usersRouter.delete('/:id', roleMiddleware(['ADMIN']), async (req: Request, res: 
           action: 'DELETE',
           entity: 'USER',
           entityId: id,
+          workspaceId: currentUser.workspaceId,
           userId: currentUser.id,
           userName: currentUser.name,
           userEmail: currentUser.email,
@@ -233,13 +238,12 @@ usersRouter.delete('/:id', roleMiddleware(['ADMIN']), async (req: Request, res: 
     }
 
     // Se não tiver laudos, exclui permanentemente
-    await prisma.user.delete({
-      where: { id }
-    });
+    await prisma.user.delete({ where: { id } });
 
     // Registra log de auditoria da exclusão
     await prisma.auditLog.create({
       data: {
+        workspaceId: currentUser.workspaceId,
         action: 'DELETE',
         entity: 'USER',
         entityId: id,

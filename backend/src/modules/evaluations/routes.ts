@@ -101,7 +101,7 @@ evaluationsRouter.get('/', async (req: Request, res: Response) => {
   const { status, companyId } = req.query;
 
   // Técnicos veem suas avaliações; Gestores e Admins veem todas
-  const whereClause: any = {};
+  const whereClause: any = { workspaceId: user.workspaceId };
   if (user.role === 'TECNICO') {
     whereClause.leadTechnicianId = user.id;
   }
@@ -161,8 +161,8 @@ evaluationsRouter.get('/', async (req: Request, res: Response) => {
 
 // Detalhe da avaliação com cálculo técnico e econômico em tempo real
 evaluationsRouter.get('/:id', async (req: Request, res: Response) => {
-  const evaluation = await prisma.evaluation.findUnique({
-    where: { id: req.params.id },
+  const evaluation = await prisma.evaluation.findFirst({
+    where: { id: req.params.id, workspaceId: req.user!.workspaceId },
     include: {
       company: true,
       leadTechnician: { select: { id: true, name: true, email: true } },
@@ -245,9 +245,31 @@ evaluationsRouter.post('/', async (req: Request, res: Response) => {
     const data = createEvaluationSchema.parse(req.body);
     const leadTechnicianId = req.user!.id;
 
+    const company = await prisma.company.findFirst({
+      where: { id: data.companyId, workspaceId: req.user!.workspaceId, active: true },
+      select: { id: true }
+    });
+    if (!company) return res.status(404).json({ error: 'Empresa não encontrada' });
+
+    const leadTechnician = await prisma.user.findFirst({
+      where: { id: leadTechnicianId, workspaceId: req.user!.workspaceId, active: true },
+      select: { id: true }
+    });
+    if (!leadTechnician) return res.status(403).json({ error: 'Técnico inválido para este workspace' });
+
+    const [libusProducts, competitorProducts] = await Promise.all([
+      prisma.libusProduct.findMany({ where: { id: { in: data.comparisons.map(comparison => comparison.libusProductId) }, active: true }, select: { id: true } }),
+      prisma.competitorProduct.findMany({ where: { id: { in: data.comparisons.map(comparison => comparison.competitorProductId) }, active: true }, select: { id: true } })
+    ]);
+    if (libusProducts.length !== new Set(data.comparisons.map(comparison => comparison.libusProductId)).size ||
+        competitorProducts.length !== new Set(data.comparisons.map(comparison => comparison.competitorProductId)).size) {
+      return res.status(400).json({ error: 'Um ou mais produtos selecionados não estão disponíveis no catálogo.' });
+    }
+
     // Criar avaliação no banco
     const evaluation = await prisma.evaluation.create({
       data: {
+        workspaceId: req.user!.workspaceId,
         companyId: data.companyId,
         leadTechnicianId,
         createdById: leadTechnicianId,
@@ -347,11 +369,14 @@ evaluationsRouter.put('/comparisons/:comparisonId/scores', async (req: Request, 
   try {
     const { comparisonId } = req.params;
     const { responses } = updateScoresSchema.parse(req.body);
-    const comparison = await prisma.evaluationComparison.findUnique({
-      where: { id: comparisonId },
-      select: { evaluationId: true }
+    const comparison = await prisma.evaluationComparison.findFirst({
+      where: { id: comparisonId, evaluation: { workspaceId: req.user!.workspaceId } },
+      select: { evaluationId: true, evaluation: { select: { leadTechnicianId: true } } }
     });
     if (!comparison) return res.status(404).json({ error: 'Comparativo não encontrado' });
+    if (req.user!.role === 'TECNICO' && comparison.evaluation.leadTechnicianId !== req.user!.id) {
+      return res.status(403).json({ error: 'Acesso negado para esta avaliação.' });
+    }
 
     const participantIds = [...new Set(responses.map(response => response.participantId).filter(Boolean))] as string[];
     if (participantIds.length > 0) {
@@ -397,9 +422,9 @@ evaluationsRouter.put('/comparisons/:comparisonId/scores', async (req: Request, 
 
     // Atualizar evaluation para atualizar updatedAt e updatedById
     await prisma.evaluation.update({
-      where: { id: comparisonId ? (await prisma.evaluationComparison.findUnique({ where: { id: comparisonId }, select: { evaluationId: true } }))?.evaluationId : undefined },
+      where: { id: comparison.evaluationId },
       data: { updatedById: req.user!.id }
-    }).catch(() => {});
+    });
 
     const technicalResult = calculateTechnicalResult(updatedResponses);
     return res.json({ success: true, technicalResult });
@@ -428,6 +453,15 @@ evaluationsRouter.put('/comparisons/:comparisonId/economic', async (req: Request
   try {
     const { comparisonId } = req.params;
     const input = economicResultSchema.parse(req.body);
+
+    const comparison = await prisma.evaluationComparison.findFirst({
+      where: { id: comparisonId, evaluation: { workspaceId: req.user!.workspaceId } },
+      select: { evaluationId: true, evaluation: { select: { leadTechnicianId: true } } }
+    });
+    if (!comparison) return res.status(404).json({ error: 'Comparativo não encontrado' });
+    if (req.user!.role === 'TECNICO' && comparison.evaluation.leadTechnicianId !== req.user!.id) {
+      return res.status(403).json({ error: 'Acesso negado para esta avaliação.' });
+    }
 
     const calc = calculateEconomicResult({
       currentPrice: input.currentPrice,
@@ -487,18 +521,10 @@ evaluationsRouter.put('/comparisons/:comparisonId/economic', async (req: Request
     });
 
     // Atualizar evaluation para atualizar updatedAt e updatedById
-    if (comparisonId) {
-      const comp = await prisma.evaluationComparison.findUnique({
-        where: { id: comparisonId },
-        select: { evaluationId: true }
-      });
-      if (comp?.evaluationId) {
-        await prisma.evaluation.update({
-          where: { id: comp.evaluationId },
-          data: { updatedById: req.user!.id }
-        }).catch(() => {});
-      }
-    }
+    await prisma.evaluation.update({
+      where: { id: comparison.evaluationId },
+      data: { updatedById: req.user!.id }
+    });
 
     return res.json({ success: true, economicResult });
   } catch (err: any) {
@@ -601,8 +627,8 @@ evaluationsRouter.patch('/:id/participant-signatures/:participantId', async (req
     const technicianSignerName = typeof req.body.technicianSignerName === 'string' && req.body.technicianSignerName.trim()
       ? req.body.technicianSignerName.trim()
       : undefined;
-    const evaluation = await prisma.evaluation.findUnique({
-      where: { id: req.params.id },
+    const evaluation = await prisma.evaluation.findFirst({
+      where: { id: req.params.id, workspaceId: user.workspaceId },
       select: { id: true, leadTechnicianId: true }
     });
     if (!evaluation) return res.status(404).json({ error: 'Avaliação não encontrada' });
@@ -624,8 +650,8 @@ evaluationsRouter.patch('/:id/participant-signatures/:participantId', async (req
         }
       });
     }
-    const updated = await prisma.evaluation.findUnique({
-      where: { id: evaluation.id },
+    const updated = await prisma.evaluation.findFirst({
+      where: { id: evaluation.id, workspaceId: user.workspaceId },
       include: { participants: true, participantSignatures: true }
     });
     const normalized = await normalizeLegacyParticipantSignature(updated);
@@ -655,8 +681,8 @@ evaluationsRouter.patch('/:id/sign-and-complete', async (req: Request, res: Resp
     const input = signEvaluationSchema.parse(req.body);
 
     // Se for técnico, só pode assinar/concluir a própria avaliação
-    const existing = await prisma.evaluation.findUnique({
-      where: { id: req.params.id },
+    const existing = await prisma.evaluation.findFirst({
+      where: { id: req.params.id, workspaceId: user.workspaceId },
       select: { leadTechnicianId: true }
     });
     if (!existing) {
@@ -743,6 +769,15 @@ evaluationsRouter.put('/:id/participants', async (req: Request, res: Response) =
   try {
     const { id } = req.params;
     const { participants } = updateParticipantsSchema.parse(req.body);
+    const evaluation = await prisma.evaluation.findFirst({
+      where: { id, workspaceId: req.user!.workspaceId },
+      select: { id: true, leadTechnicianId: true, status: true }
+    });
+    if (!evaluation) return res.status(404).json({ error: 'Avaliação não encontrada' });
+    if (evaluation.status === 'COMPLETED') return res.status(409).json({ error: 'Avaliação homologada não pode ter participantes alterados.' });
+    if (req.user!.role === 'TECNICO' && evaluation.leadTechnicianId !== req.user!.id) {
+      return res.status(403).json({ error: 'Acesso negado para esta avaliação.' });
+    }
 
     // Substituir participantes da avaliação
     await prisma.evaluationParticipant.deleteMany({
@@ -776,11 +811,14 @@ evaluationsRouter.put('/:id/participants', async (req: Request, res: Response) =
 evaluationsRouter.patch('/:id/complete', async (req: Request, res: Response) => {
   const user = req.user!;
   const { technicianInstructed = true, instructionNotes } = completeEvaluationSchema.parse(req.body || {});
-  const existing = await prisma.evaluation.findUnique({
-    where: { id: req.params.id },
+  const existing = await prisma.evaluation.findFirst({
+    where: { id: req.params.id, workspaceId: user.workspaceId },
     include: { participants: true, participantSignatures: true }
   });
   if (!existing) return res.status(404).json({ error: 'Avaliação não encontrada' });
+  if (user.role === 'TECNICO' && existing.leadTechnicianId !== user.id) {
+    return res.status(403).json({ error: 'Acesso negado: você só pode homologar avaliações conduzidas por você.' });
+  }
   const normalized = await normalizeLegacyParticipantSignature(existing);
   const signatureStatus = buildSignatureStatus(normalized);
   if (!signatureStatus.allSigned) {
@@ -833,8 +871,8 @@ evaluationsRouter.post('/:id/audit-emission', async (req: Request, res: Response
     const user = req.user!;
     const evaluationId = req.params.id;
 
-    const evaluation = await prisma.evaluation.findUnique({
-      where: { id: evaluationId },
+    const evaluation = await prisma.evaluation.findFirst({
+      where: { id: evaluationId, workspaceId: user.workspaceId },
       include: { company: { select: { tradeName: true } } }
     });
 
@@ -864,12 +902,15 @@ evaluationsRouter.post('/:id/audit-emission', async (req: Request, res: Response
 evaluationsRouter.delete('/comparisons/:comparisonId', async (req: Request, res: Response) => {
   try {
     const user = req.user!;
-    const comparison = await prisma.evaluationComparison.findUnique({
-      where: { id: req.params.comparisonId },
+    const comparison = await prisma.evaluationComparison.findFirst({
+      where: {
+        id: req.params.comparisonId,
+        evaluation: { workspaceId: user.workspaceId }
+      },
       include: {
         libusProduct: { select: { name: true } },
         competitorProduct: { select: { name: true } },
-        evaluation: { select: { id: true, status: true, leadTechnicianId: true } }
+        evaluation: { select: { id: true, status: true, leadTechnicianId: true, workspaceId: true } }
       }
     });
     if (!comparison) return res.status(404).json({ error: 'Par comparativo não encontrado' });
@@ -925,8 +966,8 @@ evaluationsRouter.delete('/:id', async (req: Request, res: Response) => {
     const user = req.user!;
     const evaluationId = req.params.id;
 
-    const evaluation = await prisma.evaluation.findUnique({
-      where: { id: evaluationId },
+    const evaluation = await prisma.evaluation.findFirst({
+      where: { id: evaluationId, workspaceId: user.workspaceId },
       include: {
         company: { select: { tradeName: true } }
       }

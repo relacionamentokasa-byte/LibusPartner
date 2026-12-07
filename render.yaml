@@ -17,6 +17,14 @@ services:
         sync: false
       - key: ALVES_JWT_SECRET
         generateValue: true
+      - key: LATAM_MASTER_EMAIL
+        sync: false
+      - key: LATAM_MASTER_PASSWORD
+        sync: false
+      - key: LATAM_MASTER_NAME
+        sync: false
+      - key: LATAM_WORKSPACE_EXPIRES_AT
+        sync: false
       - key: SMTP_HOST
         sync: false
       - key: SMTP_PORT

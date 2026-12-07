@@ -27,10 +27,11 @@ authRouter.post('/login', async (req: Request, res: Response) => {
     const { email, password } = loginSchema.parse(req.body);
 
     const user = await prisma.user.findUnique({
-      where: { email: email.toLowerCase() }
+      where: { email: email.toLowerCase() },
+      include: { workspace: true }
     });
 
-    if (!user || !user.active) {
+    if (!user || !user.active || !user.workspace.active || (user.workspace.expiresAt && user.workspace.expiresAt <= new Date())) {
       return res.status(401).json({ error: 'Credenciais inválidas ou usuário inativo' });
     }
 
@@ -44,6 +45,9 @@ authRouter.post('/login', async (req: Request, res: Response) => {
       name: user.name,
       email: user.email,
       role: user.role,
+      workspaceId: user.workspaceId,
+      workspaceKey: user.workspace.key,
+      workspaceName: user.workspace.name,
       mustChangePassword: user.mustChangePassword
     };
 
@@ -66,11 +70,32 @@ authRouter.post('/login', async (req: Request, res: Response) => {
 });
 
 authRouter.get('/me', authMiddleware, async (req: Request, res: Response) => {
-  const user = await prisma.user.findUnique({
-    where: { id: req.user!.id },
-    select: { id: true, name: true, email: true, role: true, mustChangePassword: true, signatureImage: true }
+  const user = await prisma.user.findFirst({
+    where: { id: req.user!.id, workspaceId: req.user!.workspaceId },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      role: true,
+      mustChangePassword: true,
+      signatureImage: true,
+      workspaceId: true,
+      workspace: { select: { key: true, name: true } }
+    }
   });
-  return res.json({ user });
+  return res.json({
+    user: user && {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      role: user.role,
+      mustChangePassword: user.mustChangePassword,
+      signatureImage: user.signatureImage,
+      workspaceId: user.workspaceId,
+      workspaceKey: user.workspace.key,
+      workspaceName: user.workspace.name
+    }
+  });
 });
 
 const signatureSchema = z.object({
@@ -80,8 +105,13 @@ const signatureSchema = z.object({
 authRouter.patch('/signature', authMiddleware, async (req: Request, res: Response) => {
   try {
     const { signatureImage } = signatureSchema.parse(req.body);
+    const existing = await prisma.user.findFirst({
+      where: { id: req.user!.id, workspaceId: req.user!.workspaceId },
+      select: { id: true }
+    });
+    if (!existing) return res.status(404).json({ error: 'Usuário não encontrado' });
     const user = await prisma.user.update({
-      where: { id: req.user!.id },
+      where: { id: existing.id },
       data: { signatureImage },
       select: { id: true, name: true, email: true, role: true, mustChangePassword: true, signatureImage: true }
     });
@@ -112,7 +142,8 @@ authRouter.post('/forgot-password', async (req: Request, res: Response) => {
     const normalizedEmail = email.toLowerCase().trim();
 
     const user = await prisma.user.findUnique({
-      where: { email: normalizedEmail }
+      where: { email: normalizedEmail },
+      include: { workspace: true }
     });
 
     // Por boas práticas de segurança, retornamos mensagem genérica caso o e-mail não exista
@@ -145,7 +176,13 @@ authRouter.post('/forgot-password', async (req: Request, res: Response) => {
     });
 
     await createAuditLog({
-      user: { id: user.id, name: user.name, email: user.email, role: user.role as any },
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        role: user.role as any,
+        workspaceId: user.workspaceId
+      },
       action: 'UPDATE',
       entity: 'USER',
       entityId: user.id,
@@ -182,7 +219,8 @@ authRouter.post('/reset-password-with-token', async (req: Request, res: Response
         resetPasswordExpires: {
           gt: new Date()
         }
-      }
+      },
+      include: { workspace: true }
     });
 
     if (!user || !user.active) {
@@ -204,7 +242,13 @@ authRouter.post('/reset-password-with-token', async (req: Request, res: Response
     });
 
     await createAuditLog({
-      user: { id: user.id, name: user.name, email: user.email, role: user.role as any },
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        role: user.role as any,
+        workspaceId: user.workspaceId
+      },
       action: 'UPDATE',
       entity: 'USER',
       entityId: user.id,
@@ -236,8 +280,8 @@ authRouter.post('/change-password', authMiddleware, async (req: Request, res: Re
     const { currentPassword, newPassword } = changePasswordSchema.parse(req.body);
     const userId = req.user!.id;
 
-    const user = await prisma.user.findUnique({
-      where: { id: userId }
+    const user = await prisma.user.findFirst({
+      where: { id: userId, workspaceId: req.user!.workspaceId }
     });
 
     if (!user) {

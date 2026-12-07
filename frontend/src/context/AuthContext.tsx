@@ -8,6 +8,9 @@ export interface User {
   role: 'ADMIN' | 'GESTOR' | 'TECNICO';
   mustChangePassword?: boolean;
   signatureImage?: string | null;
+  workspaceId?: string;
+  workspaceKey?: string;
+  workspaceName?: string;
 }
 
 interface AuthContextType {
