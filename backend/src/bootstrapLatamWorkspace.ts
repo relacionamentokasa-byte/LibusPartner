@@ -1,5 +1,5 @@
 import bcrypt from 'bcryptjs';
-import { prisma } from '../lib/prisma.js';
+import { prisma } from './lib/prisma.js';
 
 const LATAM_WORKSPACE_KEY = 'LATAM_DEMO';
 const LATAM_WORKSPACE_NAME = 'LATAM Demo';
