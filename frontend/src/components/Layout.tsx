@@ -125,17 +125,19 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                     {user.workspaceKey === 'LATAM_DEMO' ? 'LATAM DEMO' : 'BRASIL'}
                   </span>
                 )}
-                <button
-                  onClick={() => {
-                    setShowPasswordModal(true);
-                    setPassError('');
-                    setPassSuccess('');
-                  }}
-                  className="text-[9px] text-pink-400 hover:text-pink-300 underline font-mono cursor-pointer"
-                  title="Alterar Senha"
-                >
-                  (Alterar Senha)
-                </button>
+                {user.workspaceKey !== 'LATAM_DEMO' && (
+                  <button
+                    onClick={() => {
+                      setShowPasswordModal(true);
+                      setPassError('');
+                      setPassSuccess('');
+                    }}
+                    className="text-[9px] text-pink-400 hover:text-pink-300 underline font-mono cursor-pointer"
+                    title="Alterar Senha"
+                  >
+                    (Alterar Senha)
+                  </button>
+                )}
               </div>
             </div>
           </div>

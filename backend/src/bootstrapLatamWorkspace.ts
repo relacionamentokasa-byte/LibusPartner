@@ -50,6 +50,8 @@ async function main() {
           name,
           role: 'GESTOR',
           active: true,
+          passwordHash,
+          mustChangePassword: false,
           workspaceId: workspace.id
         },
         select: { id: true, email: true, role: true, workspaceId: true }
@@ -61,7 +63,7 @@ async function main() {
           passwordHash,
           role: 'GESTOR',
           active: true,
-          mustChangePassword: true,
+          mustChangePassword: false,
           workspaceId: workspace.id
         },
         select: { id: true, email: true, role: true, workspaceId: true }

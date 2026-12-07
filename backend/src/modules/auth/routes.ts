@@ -146,6 +146,14 @@ authRouter.post('/forgot-password', async (req: Request, res: Response) => {
       include: { workspace: true }
     });
 
+    // A conta compartilhada LATAM não permite recuperação de senha individual.
+    if (user?.workspace?.key === 'LATAM_DEMO') {
+      return res.json({
+        success: true,
+        message: 'Se o e-mail estiver cadastrado em nossa base, as instruções de recuperação foram enviadas.'
+      });
+    }
+
     // Por boas práticas de segurança, retornamos mensagem genérica caso o e-mail não exista
     if (!user || !user.active) {
       return res.json({
@@ -228,6 +236,9 @@ authRouter.post('/reset-password-with-token', async (req: Request, res: Response
         error: 'O link de recuperação é inválido ou expirou. Por favor, solicite uma nova redefinição.'
       });
     }
+    if (user.workspace?.key === 'LATAM_DEMO') {
+      return res.status(403).json({ error: 'A senha da conta compartilhada LATAM é gerenciada pelo administrador do ambiente.' });
+    }
 
     const passwordHash = await bcrypt.hash(newPassword, 10);
 
@@ -286,6 +297,9 @@ authRouter.post('/change-password', authMiddleware, async (req: Request, res: Re
 
     if (!user) {
       return res.status(404).json({ error: 'Usuário não encontrado' });
+    }
+    if (user.workspaceId === req.user!.workspaceId && req.user!.workspaceKey === 'LATAM_DEMO') {
+      return res.status(403).json({ error: 'A senha da conta compartilhada LATAM é gerenciada pelo administrador do ambiente.' });
     }
 
     const passwordMatch = await bcrypt.compare(currentPassword, user.passwordHash);
