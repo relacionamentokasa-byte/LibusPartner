@@ -11,7 +11,7 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:migrate:deploy": "prisma migrate deploy --schema=prisma/schema.prisma",
     "prisma:seed": "tsx prisma/seed.ts",
-    "workspace:bootstrap-latam": "tsx src/scripts/bootstrapLatamWorkspace.ts"
+    "workspace:bootstrap-latam": "node dist/scripts/bootstrapLatamWorkspace.js"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
