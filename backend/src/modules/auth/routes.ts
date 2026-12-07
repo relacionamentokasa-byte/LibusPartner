@@ -48,7 +48,7 @@ authRouter.post('/login', async (req: Request, res: Response) => {
       workspaceId: user.workspaceId,
       workspaceKey: user.workspace.key,
       workspaceName: user.workspace.name,
-      mustChangePassword: user.mustChangePassword
+      mustChangePassword: user.workspace.key === 'LATAM_DEMO' ? false : user.mustChangePassword
     };
 
     const token = jwt.sign(payload, getJwtSecret(), {
@@ -89,7 +89,7 @@ authRouter.get('/me', authMiddleware, async (req: Request, res: Response) => {
       name: user.name,
       email: user.email,
       role: user.role,
-      mustChangePassword: user.mustChangePassword,
+      mustChangePassword: user.workspace.key === 'LATAM_DEMO' ? false : user.mustChangePassword,
       signatureImage: user.signatureImage,
       workspaceId: user.workspaceId,
       workspaceKey: user.workspace.key,

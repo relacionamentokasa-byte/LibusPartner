@@ -47,7 +47,7 @@ const ProtectedRoute: React.FC<{
     return <Navigate to="/login" replace />;
   }
 
-  if (user.mustChangePassword) {
+  if (user.workspaceKey !== 'LATAM_DEMO' && user.mustChangePassword) {
     return <Navigate to="/force-change-password" replace />;
   }
 
@@ -73,7 +73,7 @@ const ForcePasswordRoute: React.FC = () => {
     return <Navigate to="/login" replace />;
   }
 
-  if (!user.mustChangePassword) {
+  if (user.workspaceKey === 'LATAM_DEMO' || !user.mustChangePassword) {
     return <Navigate to="/" replace />;
   }
 

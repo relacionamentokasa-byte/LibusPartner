@@ -86,7 +86,7 @@ export async function authMiddleware(req: Request, res: Response, next: NextFunc
       workspaceId: user.workspaceId,
       workspaceKey: user.workspace.key,
       workspaceName: user.workspace.name,
-      mustChangePassword: Boolean(user.mustChangePassword)
+      mustChangePassword: user.workspace.key === 'LATAM_DEMO' ? false : Boolean(user.mustChangePassword)
     };
 
     return next();
