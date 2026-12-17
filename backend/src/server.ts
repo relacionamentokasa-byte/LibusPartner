@@ -64,9 +64,17 @@ app.use('/api', (req, res, next) => {
 });
 app.use('/api', (_req, res, next) => {
   res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
+  res.setHeader('Referrer-Policy', 'no-referrer');
   next();
 });
 app.use('/api/public', publicAlvesLimiter);
+app.use('/api/public', (_req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  next();
+});
 app.use(express.urlencoded({ limit: '1mb', extended: true }));
 app.use(['/api/auth/login', '/api/auth/forgot-password', '/api/auth/reset-password-with-token', '/api/alves-auth/login', '/api/alves-auth/forgot-password', '/api/alves-auth/reset-password-with-token'], authLimiter);
 

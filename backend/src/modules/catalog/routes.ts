@@ -9,6 +9,8 @@ catalogRouter.use(authMiddleware);
 const safeProductFileId = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80);
 const allowedImageMimeTypes = new Set(['png', 'jpeg', 'webp']);
 const maxImageBase64Length = 6_000_000;
+const isAllowedProductImageUrl = (value: unknown): value is string =>
+  typeof value === 'string' && (value === '' || /^\/products\/[a-zA-Z0-9._-]+$/.test(value));
 
 function parseUploadedImage(value: unknown): { extension: string; buffer: Buffer } | null {
   if (typeof value !== 'string' || value.length > maxImageBase64Length) return null;
@@ -195,6 +197,9 @@ catalogRouter.patch('/libus-products/:id/image', roleMiddleware(['ADMIN']), asyn
   const { imageUrl, imageBase64 } = req.body;
 
   try {
+    if (imageUrl !== undefined && !isAllowedProductImageUrl(imageUrl)) {
+      return res.status(400).json({ error: 'URL de imagem inválida. Use somente arquivos locais do catálogo.' });
+    }
     let finalImageUrl = imageUrl;
 
     if (imageBase64) {
@@ -254,6 +259,9 @@ catalogRouter.patch('/competitor-products/:id/image', roleMiddleware(['ADMIN']),
   const { imageUrl, imageBase64 } = req.body;
 
   try {
+    if (imageUrl !== undefined && !isAllowedProductImageUrl(imageUrl)) {
+      return res.status(400).json({ error: 'URL de imagem inválida. Use somente arquivos locais do catálogo.' });
+    }
     let finalImageUrl = imageUrl;
 
     if (imageBase64) {

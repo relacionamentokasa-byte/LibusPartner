@@ -536,16 +536,17 @@ evaluationsRouter.put('/comparisons/:comparisonId/economic', async (req: Request
 });
 
 // Concluir e Homologar com Assinaturas Digitais na Tela
+const signatureDataSchema = z.string().min(10).max(500_000, 'Assinatura excede o limite permitido');
 const participantSignatureSchema = z.object({
   participantId: z.string().min(1, 'Participante é obrigatório'),
-  signature: z.string().min(10, 'Assinatura do responsável é obrigatória'),
+  signature: signatureDataSchema,
   signerName: z.string().min(2, 'Nome do responsável é obrigatório'),
   signerRole: z.string().min(2, 'Cargo do responsável é obrigatório'),
   signerDocument: z.string().optional()
 });
 
 const signEvaluationSchema = z.object({
-  technicianSignature: z.string().min(10, 'Assinatura do técnico é obrigatória'),
+  technicianSignature: signatureDataSchema,
   technicianSignerName: z.string().min(2, 'Nome do técnico é obrigatório'),
   participantSignatures: z.array(participantSignatureSchema).optional(),
   // Campos legados: aceitos para avaliações antigas com um único responsável.

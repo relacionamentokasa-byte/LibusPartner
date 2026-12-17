@@ -20,8 +20,13 @@ const companySchema = z.object({
 });
 
 companiesRouter.get('/', async (req: Request, res: Response) => {
+  const user = req.user!;
   const companies = await prisma.company.findMany({
-    where: { active: true, workspaceId: req.user!.workspaceId },
+    where: {
+      active: true,
+      workspaceId: user.workspaceId,
+      ...(user.role === 'TECNICO' ? { evaluations: { some: { leadTechnicianId: user.id } } } : {})
+    },
     orderBy: { tradeName: 'asc' },
     include: {
       _count: {
@@ -33,10 +38,16 @@ companiesRouter.get('/', async (req: Request, res: Response) => {
 });
 
 companiesRouter.get('/:id', async (req: Request, res: Response) => {
+  const user = req.user!;
   const company = await prisma.company.findFirst({
-    where: { id: req.params.id, workspaceId: req.user!.workspaceId },
+    where: {
+      id: req.params.id,
+      workspaceId: user.workspaceId,
+      ...(user.role === 'TECNICO' ? { evaluations: { some: { leadTechnicianId: user.id } } } : {})
+    },
     include: {
       evaluations: {
+        ...(user.role === 'TECNICO' ? { where: { leadTechnicianId: user.id } } : {}),
         orderBy: { createdAt: 'desc' },
         include: {
           leadTechnician: { select: { id: true, name: true } },
@@ -54,7 +65,7 @@ companiesRouter.get('/:id', async (req: Request, res: Response) => {
   return res.json({ company });
 });
 
-companiesRouter.post('/', async (req: Request, res: Response) => {
+companiesRouter.post('/', roleMiddleware(['ADMIN', 'GESTOR']), async (req: Request, res: Response) => {
   try {
     const user = req.user!;
     const data = companySchema.parse(req.body);
@@ -97,7 +108,7 @@ companiesRouter.post('/', async (req: Request, res: Response) => {
   }
 });
 
-companiesRouter.put('/:id', async (req: Request, res: Response) => {
+companiesRouter.put('/:id', roleMiddleware(['ADMIN', 'GESTOR']), async (req: Request, res: Response) => {
   try {
     const user = req.user!;
     const { id } = req.params;

@@ -84,6 +84,45 @@ const serializeContract = (contract: any) => ({
   assinatura: contract.signature || undefined, createdAt: contract.createdAt.toISOString(), updatedAt: contract.updatedAt.toISOString()
 });
 
+// Respostas públicas devem aplicar minimização de dados: o token já funciona como
+// segredo de acesso e não deve revelar CPF/CNPJ, e-mail, telefone ou IP.
+const serializePublicClient = (client: any) => ({
+  id: client.id,
+  nome: client.name,
+  endereco: client.address
+});
+
+const sanitizePublicApproval = (approval: any) => approval ? ({
+  aprovadoEm: approval.aprovadoEm,
+  aprovadoPor: approval.aprovadoPor,
+  versaoAprovada: approval.versaoAprovada,
+  observacaoCliente: approval.observacaoCliente,
+  status: approval.status
+}) : undefined;
+
+const sanitizePublicSignature = (signature: any) => signature ? ({
+  assinadoEm: signature.assinadoEm,
+  assinadoPor: signature.assinadoPor,
+  metodo: signature.metodo,
+  trilhaAuditoria: Array.isArray(signature.trilhaAuditoria)
+    ? signature.trilhaAuditoria.map((item: any) => ({ evento: item.evento, dataHora: item.dataHora, detalhes: item.detalhes }))
+    : []
+}) : undefined;
+
+const serializePublicProposal = (proposal: any) => ({
+  ...serializeProposal(proposal),
+  cliente: proposal.client ? serializePublicClient(proposal.client) : undefined,
+  aprovacao: sanitizePublicApproval(proposal.approval),
+  publicToken: undefined
+});
+
+const serializePublicContract = (contract: any) => ({
+  ...serializeContract(contract),
+  cliente: contract.client ? serializePublicClient(contract.client) : undefined,
+  assinatura: sanitizePublicSignature(contract.signature),
+  publicToken: undefined
+});
+
 const clientInclude = { _count: { select: { proposals: true, contracts: true } } };
 const proposalInclude = { client: true };
 const contractInclude = { client: true };
@@ -153,7 +192,7 @@ alvesRouter.post('/propostas', async (req, res) => {
     const data = proposalSchema.parse(req.body);
     const client = await prisma.alvesClient.findUnique({ where: { id: data.clienteId } });
     if (!client || !client.active) return res.status(400).json({ error: 'Cliente não encontrado' });
-    const proposal = await prisma.alvesProposal.create({ data: { number: data.numero, version: data.versao, originId: data.propostaOrigemId, clientId: data.clienteId, projectName: data.nomeProjeto, workAddress: data.enderecoObra, responsible: data.responsavel, issueDate: data.dataEmissao, expirationDate: data.dataValidade, status: data.status, showRoomValues: data.exibirValoresPorAmbiente, rooms: data.ambientes, commercialConditions: data.condicoes, approval: data.aprovacao, publicToken: data.publicToken || randomBytes(24).toString('hex') }, include: proposalInclude });
+    const proposal = await prisma.alvesProposal.create({ data: { number: data.numero, version: data.versao, originId: data.propostaOrigemId, clientId: data.clienteId, projectName: data.nomeProjeto, workAddress: data.enderecoObra, responsible: data.responsavel, issueDate: data.dataEmissao, expirationDate: data.dataValidade, status: data.status, showRoomValues: data.exibirValoresPorAmbiente, rooms: data.ambientes, commercialConditions: data.condicoes, approval: data.aprovacao, publicToken: randomBytes(24).toString('hex') }, include: proposalInclude });
     await createAuditLog({ alvesUser: req.alvesUser, action: 'CREATE', entity: 'ALVES_PROPOSAL', entityId: proposal.id, details: { number: proposal.number, version: proposal.version }, ipAddress: req.ip });
     return res.status(201).json({ proposta: serializeProposal(proposal) });
   } catch (err: any) {
@@ -281,14 +320,14 @@ publicAlvesRouter.get('/configuracao', async (_req, res) => {
 publicAlvesRouter.get('/contratos/:token', async (req, res) => {
   const contract = await prisma.alvesContract.findUnique({ where: { publicToken: req.params.token }, include: contractInclude });
   if (!contract) return res.status(404).json({ error: 'Contrato não encontrado' });
-  return res.json({ contrato: serializeContract(contract) });
+  return res.json({ contrato: serializePublicContract(contract) });
 });
 
 publicAlvesRouter.get('/propostas/:token', async (req, res) => {
   const proposal = await prisma.alvesProposal.findUnique({ where: { publicToken: req.params.token }, include: proposalInclude });
   if (!proposal) return res.status(404).json({ error: 'Proposta não encontrada' });
   if (proposal.expirationDate < new Date() && !['aprovada', 'contrato_gerado'].includes(proposal.status)) return res.status(410).json({ error: 'Esta proposta expirou' });
-  return res.json({ proposta: serializeProposal(proposal) });
+  return res.json({ proposta: serializePublicProposal(proposal) });
 });
 
 publicAlvesRouter.post('/propostas/:token/aprovar', async (req, res) => {
@@ -303,7 +342,7 @@ publicAlvesRouter.post('/propostas/:token/aprovar', async (req, res) => {
       return tx.alvesProposal.update({ where: { id: current.id }, data: { status: 'aprovada', approval }, include: proposalInclude });
     });
     await createAuditLog({ action: 'STATUS_CHANGE', entity: 'ALVES_PROPOSAL', entityId: proposal.id, details: { status: 'aprovada' }, ipAddress: req.ip });
-    return res.json({ proposta: serializeProposal(proposal) });
+    return res.json({ proposta: serializePublicProposal(proposal) });
   } catch (err: any) {
     if (err instanceof z.ZodError) return res.status(400).json({ error: err.errors[0].message });
     if (err?.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
@@ -324,7 +363,7 @@ publicAlvesRouter.post('/propostas/:token/ajuste', async (req, res) => {
       return tx.alvesProposal.update({ where: { id: current.id }, data: { status: 'solicitou_ajuste', approval }, include: proposalInclude });
     });
     await createAuditLog({ action: 'STATUS_CHANGE', entity: 'ALVES_PROPOSAL', entityId: proposal.id, details: { status: 'solicitou_ajuste' }, ipAddress: req.ip });
-    return res.json({ proposta: serializeProposal(proposal) });
+    return res.json({ proposta: serializePublicProposal(proposal) });
   } catch (err: any) {
     if (err instanceof z.ZodError) return res.status(400).json({ error: err.errors[0].message });
     if (err?.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });

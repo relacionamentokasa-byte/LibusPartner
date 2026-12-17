@@ -123,8 +123,14 @@ authRouter.patch('/signature', authMiddleware, async (req: Request, res: Respons
 });
 
 authRouter.delete('/signature', authMiddleware, async (req: Request, res: Response) => {
+  const existing = await prisma.user.findFirst({
+    where: { id: req.user!.id, workspaceId: req.user!.workspaceId },
+    select: { id: true }
+  });
+  if (!existing) return res.status(404).json({ error: 'Usuário não encontrado' });
+
   const user = await prisma.user.update({
-    where: { id: req.user!.id },
+    where: { id: existing.id },
     data: { signatureImage: null },
     select: { id: true, name: true, email: true, role: true, mustChangePassword: true, signatureImage: true }
   });
@@ -200,7 +206,7 @@ authRouter.post('/forgot-password', async (req: Request, res: Response) => {
 
     return res.json({
       success: true,
-      message: 'Instruções para redefinição de senha foram enviadas para o seu e-mail corporativo.'
+      message: 'Se o e-mail estiver cadastrado em nossa base, as instruções de recuperação foram enviadas.'
     });
   } catch (err: any) {
     if (err instanceof z.ZodError) {
